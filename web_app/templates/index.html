@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}首页 - 自适应金融诈骗检测系统{% endblock %}
+
+{% block content %}
+<div class="row mt-4">
+    <!-- 系统介绍 -->
+    <div class="col-12">
+        <div class="hero-section text-center py-5 mb-4">
+            <div class="container">
+                <h1 class="hero-title display-4 fw-bold">
+                    <i class="fas fa-shield-alt me-3"></i>自适应金融诈骗检测系统
+                </h1>
+                <p class="hero-subtitle lead mb-4">基于偏差网络(DevNet)算法的智能化、自适应金融诈骗检测平台</p>
+                <a class="btn btn-light btn-lg hero-btn" href="{{ url_for('upload.upload_page') }}">
+                    <i class="fas fa-play me-2"></i>立即开始检测
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <!-- 核心特性 -->
+    <div class="col-lg-8">
+        <h2 class="mb-4"><i class="fas fa-star text-warning me-2"></i>核心特性</h2>
+        <div class="row">
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-0 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-cogs fa-3x text-primary mb-3"></i>
+                        <h5 class="card-title">全自动化流水线</h5>
+                        <p class="card-text">从数据输入到模型训练的完整自动化处理，无需人工干预</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-0 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-brain fa-3x text-success mb-3"></i>
+                        <h5 class="card-title">智能策略选择</h5>
+                        <p class="card-text">根据数据特征自动选择最优的预处理和训练策略</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-0 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-user-shield fa-3x text-info mb-3"></i>
+                        <h5 class="card-title">隐私信息保护</h5>
+                        <p class="card-text">自动识别和脱敏敏感信息，保护用户隐私</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 mb-4">
+                <div class="card h-100 border-0 shadow-sm">
+                    <div class="card-body text-center">
+                        <i class="fas fa-database fa-3x text-warning mb-3"></i>
+                        <h5 class="card-title">VAE数据生成</h5>
+                        <p class="card-text">自动决策是否使用VAE进行数据增强，缓解数据稀缺问题</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 快速开始 -->
+    <div class="col-lg-4">
+        <h2 class="mb-4"><i class="fas fa-play-circle text-success me-2"></i>快速开始</h2>
+        <div class="card border-0 shadow">
+            <div class="card-body">
+                <div class="d-grid gap-3">
+                    <a href="{{ url_for('upload.upload_page') }}" class="btn btn-primary btn-lg">
+                        <i class="fas fa-upload me-2"></i>上传数据文件
+                    </a>
+                    <a href="{{ url_for('results.task_list') }}" class="btn btn-outline-secondary">
+                        <i class="fas fa-history me-2"></i>查看历史任务
+                    </a>
+                </div>
+                
+                <hr class="my-4">
+                
+                <h6 class="text-muted mb-3">支持的文件格式：</h6>
+                <div class="row text-center">
+                    <div class="col-6 mb-2">
+                        <span class="badge bg-light text-dark">CSV</span>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <span class="badge bg-light text-dark">JSON</span>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <span class="badge bg-light text-dark">Excel</span>
+                    </div>
+                    <div class="col-6 mb-2">
+                        <span class="badge bg-light text-dark">Parquet</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 技术架构 -->
+<div class="row mt-5">
+    <div class="col-12">
+        <h2 class="mb-4"><i class="fas fa-sitemap text-primary me-2"></i>技术架构</h2>
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <div class="card border-primary">
+                    <div class="card-header bg-primary text-white">
+                        <h6 class="mb-0"><i class="fas fa-network-wired me-2"></i>偏差网络(DevNet)</h6>
+                    </div>
+                    <div class="card-body">
+                        <ul class="list-unstyled mb-0">
+                            <li><i class="fas fa-check text-success me-2"></i>四层前馈神经网络</li>
+                            <li><i class="fas fa-check text-success me-2"></i>1000→250→20→1架构</li>
+                            <li><i class="fas fa-check text-success me-2"></i>ReLU激活函数</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card border-success">
+                    <div class="card-header bg-success text-white">
+                        <h6 class="mb-0"><i class="fas fa-calculator me-2"></i>偏差损失函数</h6>
+                    </div>
+                    <div class="card-body">
+                        <ul class="list-unstyled mb-0">
+                            <li><i class="fas fa-check text-success me-2"></i>基于Z分数设计</li>
+                            <li><i class="fas fa-check text-success me-2"></i>处理类别不平衡</li>
+                            <li><i class="fas fa-check text-success me-2"></i>统计显著性阈值</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4 mb-3">
+                <div class="card border-info">
+                    <div class="card-header bg-info text-white">
+                        <h6 class="mb-0"><i class="fas fa-users me-2"></i>集成学习</h6>
+                    </div>
+                    <div class="card-body">
+                        <ul class="list-unstyled mb-0">
+                            <li><i class="fas fa-check text-success me-2"></i>5个弱分类器</li>
+                            <li><i class="fas fa-check text-success me-2"></i>严格多数投票</li>
+                            <li><i class="fas fa-check text-success me-2"></i>提高预测稳定性</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,439 @@
+{% extends "base.html" %}
+
+{% block title %}检测进度 - 自适应金融诈骗检测系统{% endblock %}
+
+{% block head %}
+<style>
+.progress-container {
+    background: white;
+    border-radius: 15px;
+    padding: 30px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+}
+
+.step-indicator {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 30px;
+    position: relative;
+}
+
+.step {
+    flex: 1;
+    text-align: center;
+    position: relative;
+}
+
+.step-indicator::before {
+    content: '';
+    position: absolute;
+    top: 15px;
+    left: 0;
+    width: 100%;
+    height: 2px;
+    background-color: #dee2e6;
+    z-index: 0;
+}
+
+.step-circle {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background-color: #dee2e6;
+    color: #6c757d;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    position: relative;
+    z-index: 2;
+    margin-bottom: 10px;
+    transition: all 0.3s ease;
+}
+
+.step.active .step-circle {
+    background-color: #007bff;
+    color: white;
+    animation: pulse 2s infinite;
+}
+
+.step.completed .step-circle {
+    background-color: #28a745;
+    color: white;
+}
+
+.step.completed::before {
+    background-color: #28a745;
+}
+
+@keyframes pulse {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+    100% { transform: scale(1); }
+}
+
+.log-container {
+    background-color: #1e1e1e;
+    color: #f8f8f2;
+    border-radius: 8px;
+    padding: 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+    max-height: 400px;
+    overflow-y: auto;
+    margin-top: 20px;
+}
+
+.log-line {
+    margin-bottom: 5px;
+    word-wrap: break-word;
+}
+
+.status-badge {
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+
+.status-running {
+    background-color: #fff3cd;
+    color: #856404;
+}
+
+.status-completed {
+    background-color: #d1edff;
+    color: #0c5460;
+}
+
+.status-failed {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-10">
+            <!-- 任务信息 -->
+            <div class="card mb-4">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">
+                        <i class="fas fa-tasks me-2"></i>检测任务进度
+                    </h4>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <p><strong>任务ID:</strong> <code>{{ task_id }}</code></p>
+                            {% if task %}
+                            <p><strong>文件名:</strong> {{ task.filename }}</p>
+                            <p><strong>目标列:</strong> {{ task.target_column }}</p>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>状态:</strong> <span id="task-status" class="status-badge status-running">运行中</span></p>
+                            <p><strong>当前步骤:</strong> <span id="current-step">初始化...</span></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 进度显示 -->
+            <div class="progress-container">
+                <!-- 步骤指示器 -->
+                <div class="step-indicator" id="step-indicator">
+                    <div class="step" data-step="0">
+                        <div class="step-circle">1</div>
+                        <div class="step-label">数据加载</div>
+                    </div>
+                    <div class="step" data-step="1">
+                        <div class="step-circle">2</div>
+                        <div class="step-label">隐私保护</div>
+                    </div>
+                    <div class="step" data-step="2">
+                        <div class="step-circle">3</div>
+                        <div class="step-label">数据预处理</div>
+                    </div>
+                    <div class="step" data-step="3">
+                        <div class="step-circle">4</div>
+                        <div class="step-label">智能采样</div>
+                    </div>
+                    <div class="step" data-step="4">
+                        <div class="step-circle">5</div>
+                        <div class="step-label">VAE生成</div>
+                    </div>
+                    <div class="step" data-step="5">
+                        <div class="step-circle">6</div>
+                        <div class="step-label">模型训练</div>
+                    </div>
+                    <div class="step" data-step="6">
+                        <div class="step-circle">7</div>
+                        <div class="step-label">性能评估</div>
+                    </div>
+                    <div class="step" data-step="7">
+                        <div class="step-circle">8</div>
+                        <div class="step-label">报告生成</div>
+                    </div>
+                </div>
+
+                <!-- 进度条 -->
+                <div class="progress mb-3" style="height: 25px;">
+                    <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated" 
+                         role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                        0%
+                    </div>
+                </div>
+
+                <!-- 当前消息 -->
+                <div class="alert alert-info" id="current-message">
+                    <i class="fas fa-info-circle me-2"></i>
+                    <span id="message-text">正在初始化检测系统...</span>
+                </div>
+
+                <!-- 操作按钮 -->
+                <div class="text-center mb-3">
+                    <button id="cancel-btn" class="btn btn-outline-danger me-2" onclick="cancelTask()">
+                        <i class="fas fa-stop me-2"></i>取消任务
+                    </button>
+                    <button id="refresh-btn" class="btn btn-outline-secondary" onclick="refreshProgress()">
+                        <i class="fas fa-sync-alt me-2"></i>刷新状态
+                    </button>
+                </div>
+            </div>
+
+            <!-- 实时日志 -->
+            <div class="card mt-4">
+                <div class="card-header">
+                    <h5 class="mb-0">
+                        <i class="fas fa-terminal me-2"></i>实时日志
+                        <button class="btn btn-sm btn-outline-light float-end" onclick="clearLogs()">
+                            <i class="fas fa-trash me-1"></i>清空
+                        </button>
+                    </h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="log-container" id="log-container">
+                        <div class="log-line">等待日志输出...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script src="{{ url_for('static', filename='js/progress.js') }}"></script>
+<script>
+// 全局变量
+const TASK_ID = '{{ task_id }}';
+let progressTimer = null;
+let isTaskCompleted = false;
+
+// 页面加载完成后开始监控进度
+$(document).ready(function() {
+    startProgressMonitoring();
+});
+
+// 开始进度监控
+function startProgressMonitoring() {
+    refreshProgress();
+    progressTimer = setInterval(refreshProgress, 2000); // 每2秒更新一次
+}
+
+// 停止进度监控
+function stopProgressMonitoring() {
+    if (progressTimer) {
+        clearInterval(progressTimer);
+        progressTimer = null;
+    }
+}
+
+// 刷新进度
+function refreshProgress() {
+    $.ajax({
+        url: `/detection/api/progress/${TASK_ID}`,
+        method: 'GET',
+        success: function(data) {
+            updateProgress(data);
+        },
+        error: function(xhr, status, error) {
+            console.error('获取进度失败:', error);
+            if (xhr.status === 404) {
+                showError('任务不存在');
+                stopProgressMonitoring();
+            }
+        }
+    });
+}
+
+// 更新进度显示
+function updateProgress(data) {
+    // 更新状态
+    const statusElement = $('#task-status');
+    statusElement.removeClass('status-running status-completed status-failed status-cancelled');
+    statusElement.addClass(`status-${data.status}`);
+    statusElement.text(getStatusText(data.status));
+
+    // 更新当前步骤
+    $('#current-step').text(data.current_step || '未知');
+
+    // 更新进度条
+    const progressPercent = Math.max(0, Math.min(data.progress_percent || 0, 100));
+    const progressBar = $('#progress-bar');
+    progressBar.css('width', progressPercent + '%');
+    progressBar.attr('aria-valuenow', progressPercent);
+    progressBar.text(Math.round(progressPercent) + '%');
+
+    // 更新步骤指示器
+    updateStepIndicator(data.step_index || 0);
+
+    // 更新消息
+    $('#message-text').text(data.message || '处理中...');
+
+    // 更新日志
+    if (data.logs && data.logs.length > 0) {
+        updateLogs(data.logs);
+    }
+
+    // 检查是否完成
+    if (data.status === 'completed') {
+        onTaskCompleted();
+    } else if (data.status === 'failed') {
+        onTaskFailed(data.error_message);
+    } else if (data.status === 'cancelled') {
+        onTaskCancelled();
+    }
+}
+
+// 更新步骤指示器
+function updateStepIndicator(currentStep) {
+    $('.step').each(function(index) {
+        const step = $(this);
+        step.removeClass('active completed');
+
+        // 确保currentStep在有效范围内
+        const safeCurrentStep = Math.max(0, Math.min(currentStep, 7));
+
+        if (index < safeCurrentStep) {
+            step.addClass('completed');
+        } else if (index === safeCurrentStep) {
+            step.addClass('active');
+        }
+    });
+}
+
+// 更新日志
+function updateLogs(logs) {
+    const logContainer = $('#log-container');
+    logContainer.empty();
+    
+    logs.forEach(function(log) {
+        const logLine = $('<div class="log-line"></div>').text(log);
+        logContainer.append(logLine);
+    });
+    
+    // 滚动到底部
+    logContainer.scrollTop(logContainer[0].scrollHeight);
+}
+
+// 任务完成
+function onTaskCompleted() {
+    if (isTaskCompleted) return;
+    isTaskCompleted = true;
+    
+    stopProgressMonitoring();
+    
+    // 显示成功消息
+    $('#current-message').removeClass('alert-info').addClass('alert-success');
+    $('#message-text').html('<i class="fas fa-check-circle me-2"></i>检测任务已完成！');
+    
+    // 更新按钮
+    $('#cancel-btn').hide();
+    $('#refresh-btn').text('查看结果').off('click').on('click', function() {
+        window.location.href = `/results/${TASK_ID}`;
+    });
+    
+    // 显示通知
+    window.FraudDetectionApp.utils.showAlert('检测任务已完成！点击"查看结果"按钮查看详细结果。', 'success');
+}
+
+// 任务失败
+function onTaskFailed(errorMessage) {
+    stopProgressMonitoring();
+    
+    // 显示错误消息
+    $('#current-message').removeClass('alert-info').addClass('alert-danger');
+    $('#message-text').html(`<i class="fas fa-times-circle me-2"></i>任务执行失败: ${errorMessage || '未知错误'}`);
+    
+    // 更新按钮
+    $('#cancel-btn').hide();
+}
+
+// 任务取消
+function onTaskCancelled() {
+    stopProgressMonitoring();
+    
+    // 显示取消消息
+    $('#current-message').removeClass('alert-info').addClass('alert-warning');
+    $('#message-text').html('<i class="fas fa-ban me-2"></i>任务已被取消');
+    
+    // 更新按钮
+    $('#cancel-btn').hide();
+}
+
+// 取消任务
+function cancelTask() {
+    if (confirm('确定要取消当前任务吗？')) {
+        $.ajax({
+            url: `/detection/cancel/${TASK_ID}`,
+            method: 'POST',
+            success: function(data) {
+                if (data.success) {
+                    window.FraudDetectionApp.utils.showAlert('任务已取消', 'info');
+                    onTaskCancelled();
+                } else {
+                    window.FraudDetectionApp.utils.showAlert(data.message || '取消任务失败', 'error');
+                }
+            },
+            error: function() {
+                window.FraudDetectionApp.utils.showAlert('取消任务失败', 'error');
+            }
+        });
+    }
+}
+
+// 清空日志
+function clearLogs() {
+    $('#log-container').html('<div class="log-line">日志已清空</div>');
+}
+
+// 显示错误
+function showError(message) {
+    $('#current-message').removeClass('alert-info').addClass('alert-danger');
+    $('#message-text').html(`<i class="fas fa-times-circle me-2"></i>${message}`);
+}
+
+// 获取状态文本
+function getStatusText(status) {
+    const statusMap = {
+        'pending': '等待中',
+        'running': '运行中',
+        'completed': '已完成',
+        'failed': '失败',
+        'cancelled': '已取消'
+    };
+    return statusMap[status] || status;
+}
+
+// 页面卸载时停止监控
+$(window).on('beforeunload', function() {
+    stopProgressMonitoring();
+});
+</script>
+{% endblock %}

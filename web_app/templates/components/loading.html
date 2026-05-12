@@ -1,0 +1,115 @@
+<!-- 加载动画组件 -->
+<div class="loading-overlay" id="loading-overlay" style="display: none;">
+    <div class="loading-content">
+        <div class="loading-spinner">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">加载中...</span>
+            </div>
+        </div>
+        <div class="loading-text mt-3">
+            <h5 id="loading-title">正在处理...</h5>
+            <p id="loading-message" class="text-muted">请稍候，系统正在处理您的请求</p>
+        </div>
+    </div>
+</div>
+
+<style>
+.loading-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.7);
+    z-index: 9999;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.loading-content {
+    background: white;
+    padding: 40px;
+    border-radius: 15px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    max-width: 400px;
+    width: 90%;
+}
+
+.loading-spinner .spinner-border {
+    width: 3rem;
+    height: 3rem;
+}
+
+.loading-text h5 {
+    color: #333;
+    margin-bottom: 10px;
+}
+
+.loading-text p {
+    color: #666;
+    margin-bottom: 0;
+}
+
+/* 淡入淡出动画 */
+.loading-overlay.fade-in {
+    animation: fadeIn 0.3s ease-in-out;
+}
+
+.loading-overlay.fade-out {
+    animation: fadeOut 0.3s ease-in-out;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes fadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+</style>
+
+<script>
+// 加载动画控制器
+window.LoadingController = {
+    show: function(title = '正在处理...', message = '请稍候，系统正在处理您的请求') {
+        const overlay = document.getElementById('loading-overlay');
+        const titleElement = document.getElementById('loading-title');
+        const messageElement = document.getElementById('loading-message');
+        
+        titleElement.textContent = title;
+        messageElement.textContent = message;
+        
+        overlay.style.display = 'flex';
+        overlay.classList.add('fade-in');
+        overlay.classList.remove('fade-out');
+        
+        // 禁用页面滚动
+        document.body.style.overflow = 'hidden';
+    },
+    
+    hide: function() {
+        const overlay = document.getElementById('loading-overlay');
+        
+        overlay.classList.add('fade-out');
+        overlay.classList.remove('fade-in');
+        
+        setTimeout(() => {
+            overlay.style.display = 'none';
+            // 恢复页面滚动
+            document.body.style.overflow = '';
+        }, 300);
+    },
+    
+    update: function(title, message) {
+        const titleElement = document.getElementById('loading-title');
+        const messageElement = document.getElementById('loading-message');
+        
+        if (title) titleElement.textContent = title;
+        if (message) messageElement.textContent = message;
+    }
+};
+</script>

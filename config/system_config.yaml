@@ -1,0 +1,173 @@
+# 自适应金融诈骗检测系统配置文件
+# 注意：此配置文件已优化，仅保留实际使用的配置项
+
+# 隐私保护配置
+privacy_protection:
+  # 金额字段处理 (实际使用的配置)
+  amount_processing:
+    log_transform: true
+    binning: true
+    bin_count: 10
+
+# 数据预处理配置
+data_preprocessing:
+  # 预处理策略控制
+  strategy_control:
+    # 自动检测数据集类型
+    auto_detect_dataset_type: true
+    # 快速模式（跳过大部分预处理）
+    fast_mode: false
+    # 强制完整预处理
+    force_full_preprocessing: false
+    # 预处理级别：minimal, standard, full
+    preprocessing_level: 'auto'
+
+  # 已知数据集识别
+  known_datasets:
+    # 信用卡诈骗检测数据集特征
+    creditcard_fraud:
+      # 特征模式匹配
+      feature_patterns:
+        - '^V[0-9]+$'  # V1, V2, ..., V28 (PCA特征)
+        - '^Time$'     # 时间特征
+        - '^Amount$'   # 金额特征
+        - '^Class$'    # 目标变量
+      # 最小匹配特征数
+      min_feature_match: 25
+      # 数据特征
+      characteristics:
+        pca_processed: true
+        normalized: true
+        no_missing_values: true
+        binary_target: true
+      # 跳过的预处理步骤
+      skip_steps: ['feature_engineering', 'normalization', 'outlier_detection']
+
+  # 缺失值处理策略
+  missing_value_strategies:
+    numerical: ['mean', 'median', 'mode', 'interpolate', 'drop']
+    categorical: ['mode', 'unknown', 'drop']
+    default_numerical: 'median'
+    default_categorical: 'mode'
+
+  # 异常值检测方法
+  outlier_detection:
+    methods: ['iqr', 'zscore', 'isolation_forest']
+    iqr_threshold: 1.5
+    zscore_threshold: 3.0
+    isolation_contamination: 0.1
+    # 性能优化
+    sample_size_for_detection: 10000  # 大数据集采样检测
+
+  # 特征工程
+  feature_engineering:
+    # 类别编码方法
+    categorical_encoding: ['onehot', 'label', 'target', 'binary']
+    # 时间特征提取
+    time_features: ['hour', 'day', 'month', 'weekday', 'is_weekend']
+    # 特征交互
+    feature_interactions: true
+    max_interaction_degree: 2
+    # 性能优化
+    max_categorical_unique: 50  # 高基数类别特征处理阈值
+
+  # 标准化方法
+  normalization:
+    methods: ['minmax', 'zscore', 'robust', 'quantile']
+    auto_select: true
+    # 性能优化
+    sample_size_for_analysis: 5000  # 分布分析采样大小
+
+# 智能采样配置
+intelligent_sampling:
+  # 内存使用阈值 (%)
+  memory_threshold: 80
+  # 最小样本数
+  min_samples: 1000
+  # 最大样本数
+  max_samples: 1000000
+
+# VAE数据生成配置
+vae_generation:
+  # 类别不平衡阈值
+  imbalance_thresholds:
+    extreme: 0.01  # 极度不平衡 (<1%)
+    moderate: 0.1  # 中度不平衡 (1-10%)
+    balanced: 0.1  # 相对平衡 (>10%)
+  
+  # VAE模型参数
+  model_params:
+    latent_dim: 20
+    hidden_dim: 128
+    epochs: 300
+    batch_size: 32
+    learning_rate: 0.001
+  
+  # 数据生成比例
+  generation_ratios:
+    extreme_imbalance: 9  # 1:9比例
+    moderate_imbalance: 4  # 1:4比例
+
+# 模型训练配置
+model_training:
+  # DevNet模型参数
+  devnet_params:
+    nb_batch: 20  # 每轮训练的批次数
+
+
+# 日志配置
+logging:
+  level: 'INFO'
+  format: '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+  log_dir: 'logs'
+
+# 输出配置
+output:
+  # 结果保存目录
+  results_dir: 'results'
+
+# Web应用配置
+web_app:
+  # Flask配置
+  flask:
+    host: '127.0.0.1'
+    port: 5000
+    debug: true
+    # 安全密钥 - 生产环境应使用环境变量
+    secret_key: 'AFD2024_SecureKey_9f8e7d6c5b4a3928f1e0d9c8b7a69584f3e2d1c0b9a8'
+
+  # 文件上传配置
+  upload:
+    # 上传目录
+    upload_dir: 'uploads'
+    # 临时目录
+    temp_dir: 'temp'
+    # 允许的文件扩展名
+    allowed_extensions: ['.csv', '.json', '.parquet', '.xlsx', '.xls']
+    # 文件大小警告阈值 (MB)
+    size_warning_threshold: 100
+
+  # 任务管理配置
+  task_management:
+    # 任务状态存储方式 ('file' 或 'memory')
+    storage_type: 'file'
+    # 任务状态文件目录
+    status_dir: 'temp/tasks'
+    # 任务保留时间 (小时)
+    retention_hours: 24
+    # 最大并发任务数
+    max_concurrent_tasks: 3
+
+  # 进度更新配置
+  progress:
+    # 更新间隔 (秒)
+    update_interval: 2
+    # 日志缓存大小
+    log_cache_size: 1000
+
+  # 结果文件配置
+  results:
+    # 结果文件保留时间 (小时)
+    retention_hours: 48
+    # 压缩下载文件
+    compress_downloads: true

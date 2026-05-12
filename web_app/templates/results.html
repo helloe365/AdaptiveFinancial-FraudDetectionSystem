@@ -1,0 +1,496 @@
+{% extends "base.html" %}
+
+{% block title %}检测结果 - 自适应金融诈骗检测系统{% endblock %}
+
+{% block head %}
+<style>
+.metric-card {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    border-radius: 15px;
+    padding: 25px;
+    text-align: center;
+    margin-bottom: 20px;
+    transition: transform 0.3s ease;
+}
+
+.metric-card:hover {
+    transform: translateY(-5px);
+}
+
+.metric-value {
+    font-size: 2.5rem;
+    font-weight: bold;
+    margin-bottom: 5px;
+}
+
+.metric-label {
+    font-size: 1.1rem;
+    opacity: 0.9;
+}
+
+.file-card {
+    border: 1px solid #dee2e6;
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 15px;
+    transition: all 0.3s ease;
+}
+
+.file-card:hover {
+    border-color: #007bff;
+    box-shadow: 0 4px 15px rgba(0,123,255,0.1);
+}
+
+.file-icon {
+    font-size: 2rem;
+    margin-bottom: 10px;
+}
+
+.download-section {
+    background: #f8f9fa;
+    border-radius: 10px;
+    padding: 25px;
+    margin-bottom: 20px;
+}
+
+.status-indicator {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-weight: bold;
+    margin-bottom: 15px;
+}
+
+.status-completed {
+    background-color: #d1edff;
+    color: #0c5460;
+}
+
+.status-failed {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <!-- 任务信息头部 -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card shadow">
+                <div class="card-header bg-primary text-white">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h4 class="mb-0">
+                            <i class="fas fa-chart-line me-2"></i>检测结果
+                        </h4>
+                        <div>
+                            <a href="{{ url_for('results.task_list') }}" class="btn btn-light btn-sm me-2">
+                                <i class="fas fa-list me-1"></i>任务列表
+                            </a>
+                            <a href="{{ url_for('upload.upload_page') }}" class="btn btn-light btn-sm">
+                                <i class="fas fa-plus me-1"></i>新建任务
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-8">
+                            <h6>任务信息</h6>
+                            <table class="table table-sm table-borderless">
+                                <tr>
+                                    <td width="120"><strong>任务ID:</strong></td>
+                                    <td><code>{{ task_id }}</code></td>
+                                </tr>
+                                {% if task %}
+                                <tr>
+                                    <td><strong>文件名:</strong></td>
+                                    <td>{{ task.filename }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>目标列:</strong></td>
+                                    <td>{{ task.target_column }}</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>创建时间:</strong></td>
+                                    <td>{{ task.created_at | timestamp_to_datetime }}</td>
+                                </tr>
+                                {% if task.completed_at %}
+                                <tr>
+                                    <td><strong>完成时间:</strong></td>
+                                    <td>{{ task.completed_at | timestamp_to_datetime }}</td>
+                                </tr>
+                                {% endif %}
+                                {% endif %}
+                            </table>
+                        </div>
+                        <div class="col-md-4 text-center">
+                            <div class="status-indicator status-completed" id="task-status">
+                                <i class="fas fa-check-circle me-2"></i>
+                                <span id="status-text">已完成</span>
+                            </div>
+                            <div id="task-summary">
+                                <!-- 任务摘要将通过JavaScript加载 -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 性能指标 -->
+    <div class="row mb-4" id="metrics-section" style="display: none;">
+        <div class="col-12">
+            <h5 class="mb-3">
+                <i class="fas fa-tachometer-alt me-2"></i>性能指标
+                <span id="model-type-badge" class="badge bg-info ms-2" style="display: none;"></span>
+            </h5>
+        </div>
+
+        <!-- 第一行：4个指标 -->
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="s-auc-roc-value">--</div>
+                <div class="metric-label">S-AUCROC</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="s-auc-pr-value">--</div>
+                <div class="metric-label">S-AUCPR</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="e-auc-roc-value">--</div>
+                <div class="metric-label">E-AUCROC</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="e-auc-pr-value">--</div>
+                <div class="metric-label">E-AUCPR</div>
+            </div>
+        </div>
+
+        <!-- 第二行：4个指标 -->
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="accuracy-value">--</div>
+                <div class="metric-label">Accuracy (%)</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="precision-value">--</div>
+                <div class="metric-label">Precision (%)</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="f1-value">--</div>
+                <div class="metric-label">F1 Score (%)</div>
+            </div>
+        </div>
+        <div class="col-lg-3 col-md-6 mb-3">
+            <div class="metric-card">
+                <div class="metric-value" id="training-time-value">--</div>
+                <div class="metric-label">Train Time</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 文件下载区域 -->
+    <div class="row">
+        <div class="col-12">
+            <h5 class="mb-3">
+                <i class="fas fa-download me-2"></i>结果文件下载
+            </h5>
+            <div class="download-section">
+                <div class="row" id="download-files">
+                    <!-- 文件列表将通过JavaScript加载 -->
+                    <div class="col-12 text-center">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">加载中...</span>
+                        </div>
+                        <p class="mt-2 text-muted">正在加载文件列表...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 错误信息区域 -->
+    <div class="row" id="error-section" style="display: none;">
+        <div class="col-12">
+            <div class="alert alert-danger">
+                <h6><i class="fas fa-exclamation-triangle me-2"></i>错误信息</h6>
+                <p id="error-message" class="mb-0"></p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script>
+const TASK_ID = '{{ task_id }}';
+
+$(document).ready(function() {
+    loadTaskSummary();
+});
+
+// 加载任务摘要
+function loadTaskSummary() {
+    $.ajax({
+        url: `/results/api/${TASK_ID}/summary`,
+        method: 'GET',
+        success: function(data) {
+            updateTaskStatus(data);
+            updateMetrics(data);
+            updateDownloadFiles(data);
+        },
+        error: function(xhr, status, error) {
+            console.error('加载任务摘要失败:', error);
+            showError('加载任务摘要失败: ' + error);
+        }
+    });
+}
+
+// 更新任务状态
+function updateTaskStatus(data) {
+    const statusElement = $('#task-status');
+    const statusText = $('#status-text');
+    
+    statusElement.removeClass('status-completed status-failed');
+    
+    if (data.status === 'completed') {
+        statusElement.addClass('status-completed');
+        statusText.html('<i class="fas fa-check-circle me-2"></i>已完成');
+    } else if (data.status === 'failed') {
+        statusElement.addClass('status-failed');
+        statusText.html('<i class="fas fa-times-circle me-2"></i>失败');
+        
+        if (data.error_message) {
+            $('#error-message').text(data.error_message);
+            $('#error-section').show();
+        }
+    }
+}
+
+// 更新性能指标
+function updateMetrics(data) {
+    if (data.status === 'completed' && data.performance_metrics) {
+        $('#metrics-section').show();
+
+        const metrics = data.performance_metrics;
+
+        // 显示模型类型标签
+        if (metrics.model_type) {
+            const modelTypeBadge = $('#model-type-badge');
+            if (metrics.model_type === 'ensemble') {
+                modelTypeBadge.removeClass('bg-info').addClass('bg-success').text('集成模型').show();
+            } else {
+                modelTypeBadge.removeClass('bg-success').addClass('bg-info').text('单模型').show();
+            }
+        }
+
+        // 更新8个性能指标
+        updateMetricValue('#s-auc-roc-value', metrics.s_auc_roc, 4);      // S-AUCROC
+        updateMetricValue('#s-auc-pr-value', metrics.s_auc_pr, 4);        // S-AUCPR
+        updateMetricValue('#e-auc-roc-value', metrics.e_auc_roc, 4);      // E-AUCROC
+        updateMetricValue('#e-auc-pr-value', metrics.e_auc_pr, 4);        // E-AUCPR
+        updateMetricValue('#accuracy-value', metrics.accuracy, 2);        // Accuracy
+        updateMetricValue('#precision-value', metrics.precision, 2);      // Precision
+        updateMetricValue('#f1-value', metrics.f1_score, 2);             // F1 Score
+
+        // 训练时间特殊处理
+        if (metrics.training_time !== undefined && metrics.training_time !== null) {
+            $('#training-time-value').text(metrics.training_time);
+        } else {
+            $('#training-time-value').text('null');
+        }
+
+    } else if (data.status === 'completed') {
+        // 任务完成但没有性能指标
+        $('#metrics-section').show();
+        resetAllMetrics();
+    }
+}
+
+// 辅助函数：更新单个指标值
+function updateMetricValue(selector, value, decimals = 2) {
+    const element = $(selector);
+
+    if (value === undefined || value === null) {
+        element.text('null');
+    } else if (typeof value === 'number') {
+        element.text(value.toFixed(decimals));
+    } else {
+        element.text(value.toString());
+    }
+}
+
+// 辅助函数：重置所有指标
+function resetAllMetrics() {
+    $('#s-auc-roc-value').text('--');
+    $('#s-auc-pr-value').text('--');
+    $('#e-auc-roc-value').text('--');
+    $('#e-auc-pr-value').text('--');
+    $('#accuracy-value').text('--');
+    $('#precision-value').text('--');
+    $('#f1-value').text('--');
+    $('#training-time-value').text('--');
+    $('#model-type-badge').hide();
+}
+
+// 更新下载文件
+function updateDownloadFiles(data) {
+    const container = $('#download-files');
+    container.empty();
+    
+    const fileTypes = [
+        {
+            key: 'models',
+            title: '模型文件',
+            icon: 'fas fa-brain',
+            color: 'primary',
+            description: '训练好的DevNet模型文件 (.pt)',
+            downloadType: 'zip'
+        },
+        {
+            key: 'reports',
+            title: '报告文件',
+            icon: 'fas fa-file-alt',
+            color: 'info',
+            description: '训练报告和性能分析 (JSON, HTML, CSV)',
+            downloadType: 'zip'
+        },
+        {
+            key: 'data',
+            title: '数据文件',
+            icon: 'fas fa-database',
+            color: 'success',
+            description: '处理后的数据文件 (CSV)',
+            downloadType: 'single'
+        }
+    ];
+    
+    fileTypes.forEach(fileType => {
+        const count = data.files[fileType.key] || 0;
+        const hasFiles = count > 0;
+        
+        const downloadText = fileType.downloadType === 'zip' ? '下载ZIP' : '下载';
+        const fileCountText = fileType.downloadType === 'single' ? (count > 0 ? '1 个文件' : '无文件') : `${count} 个文件`;
+
+        const fileCard = $(`
+            <div class="col-md-6 col-lg-4 mb-3">
+                <div class="file-card text-center ${hasFiles ? '' : 'opacity-50'}">
+                    <div class="file-icon text-${fileType.color}">
+                        <i class="${fileType.icon}"></i>
+                    </div>
+                    <h6>${fileType.title}</h6>
+                    <p class="text-muted small">${fileType.description}</p>
+                    <div class="mb-2">
+                        <span class="badge bg-${fileType.color}">${fileCountText}</span>
+                    </div>
+                    ${hasFiles ? `
+                        <button class="btn btn-outline-${fileType.color} btn-sm"
+                                onclick="downloadFiles('${fileType.key}', '${fileType.downloadType}')">
+                            <i class="fas fa-download me-1"></i>${downloadText}
+                        </button>
+                    ` : `
+                        <button class="btn btn-outline-secondary btn-sm" disabled>
+                            <i class="fas fa-minus me-1"></i>无文件
+                        </button>
+                    `}
+                </div>
+            </div>
+        `);
+        
+        container.append(fileCard);
+    });
+    
+    // 如果没有任何文件
+    const totalFiles = Object.values(data.files).reduce((sum, count) => sum + count, 0);
+    if (totalFiles === 0) {
+        container.html(`
+            <div class="col-12 text-center">
+                <i class="fas fa-inbox fa-3x text-muted mb-3"></i>
+                <h6 class="text-muted">暂无可下载的文件</h6>
+                <p class="text-muted">任务可能仍在进行中或执行失败</p>
+            </div>
+        `);
+    }
+}
+
+// 下载文件
+function downloadFiles(fileType, downloadType) {
+    const downloadUrl = `/results/download/${TASK_ID}/${fileType}`;
+
+    // 显示下载提示
+    let message = '开始下载文件...';
+    if (downloadType === 'zip') {
+        message = '正在打包文件，请稍候...';
+    }
+
+    if (window.FraudDetectionApp && window.FraudDetectionApp.utils) {
+        window.FraudDetectionApp.utils.showAlert(message, 'info');
+    } else {
+        console.log(message);
+    }
+
+    // 创建隐藏的下载链接
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    // 显示下载完成提示
+    setTimeout(() => {
+        if (window.FraudDetectionApp && window.FraudDetectionApp.utils) {
+            window.FraudDetectionApp.utils.showAlert('下载已开始', 'success');
+        }
+    }, 1000);
+}
+
+// 显示错误
+function showError(message) {
+    $('#error-message').text(message);
+    $('#error-section').show();
+    
+    // 隐藏加载中的内容
+    $('#download-files').html(`
+        <div class="col-12 text-center">
+            <i class="fas fa-exclamation-triangle fa-3x text-danger mb-3"></i>
+            <h6 class="text-danger">加载失败</h6>
+            <p class="text-muted">${message}</p>
+            <button class="btn btn-outline-primary" onclick="loadTaskSummary()">
+                <i class="fas fa-redo me-1"></i>重试
+            </button>
+        </div>
+    `);
+}
+
+// 刷新页面数据
+function refreshData() {
+    $('#download-files').html(`
+        <div class="col-12 text-center">
+            <div class="spinner-border text-primary" role="status">
+                <span class="visually-hidden">加载中...</span>
+            </div>
+            <p class="mt-2 text-muted">正在刷新数据...</p>
+        </div>
+    `);
+    
+    loadTaskSummary();
+}
+</script>
+{% endblock %}
