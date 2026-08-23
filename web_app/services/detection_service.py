@@ -115,10 +115,22 @@ class DetectionService:
             # 创建Web进度跟踪器
             web_progress_tracker = self._create_web_progress_tracker(task_id)
 
+            task = self.task_manager.get_task(task_id)
+            if task is None:
+                self._handle_task_error(task_id, "任务不存在", logger)
+                return
+
             # 运行完整流水线，使用Web进度跟踪器
             logger.info("开始运行完整检测流水线")
             result = system.run_complete_pipeline_with_web_progress(
-                input_file, target_column, web_progress_tracker
+                input_file,
+                target_column,
+                web_progress_tracker,
+                network_depth=task.network_depth,
+                epochs=task.epochs,
+                batch_size=task.batch_size,
+                processing_mode=task.processing_mode,
+                use_vae=task.use_vae,
             )
 
             # 处理结果

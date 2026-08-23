@@ -230,7 +230,17 @@ class AutoFraudDetectionSystem:
             print(f"[WARNING] {error_msg}")
             self.logger.warning(error_msg)
 
-    def run_complete_pipeline_with_web_progress(self, input_file: str, target_column: str = 'Class', web_progress_tracker=None) -> str:
+    def run_complete_pipeline_with_web_progress(
+        self,
+        input_file: str,
+        target_column: str = 'Class',
+        web_progress_tracker=None,
+        network_depth: int = 4,
+        epochs: int = 50,
+        batch_size: int = 512,
+        processing_mode: str = 'auto',
+        use_vae: bool = True,
+    ) -> str:
         """运行完整的处理流水线（支持Web进度跟踪）"""
         self.logger.info("="*80)
         self.logger.info("开始执行自适应金融诈骗检测完整流水线")
@@ -257,6 +267,7 @@ class AutoFraudDetectionSystem:
             # 3. 数据预处理
             progress.update_step("数据预处理")
             self.logger.info("步骤3: 智能数据预处理")
+            self.preprocessor.strategy_config['preprocessing_level'] = processing_mode
             df, preprocessing_report = self.preprocessor.preprocess_data(df, target_column)
 
             # 4. 智能采样
@@ -267,37 +278,40 @@ class AutoFraudDetectionSystem:
             # 5. VAE数据生成
             progress.update_step("VAE数据生成")
             self.logger.info("步骤5: VAE自动数据生成")
+            if use_vae:
+                # 创建临时文件供VAE模块使用，处理完成后立即删除
+                import tempfile
+                with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, encoding='utf-8') as temp_file:
+                    df.to_csv(temp_file.name, index=False)
+                    temp_file_path = temp_file.name
 
-            # 创建临时文件供VAE模块使用，处理完成后立即删除
-            import tempfile
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, encoding='utf-8') as temp_file:
-                df.to_csv(temp_file.name, index=False)
-                temp_file_path = temp_file.name
-
-            try:
-                # 从输入文件路径提取数据集名称
-                dataset_name = Path(input_file).stem
-                if not dataset_name.endswith('_normalize'):
-                    dataset_name += '_normalize'
-
-                # 使用新的完整流程方法
-                generation_report = self.vae_manager.process_complete_pipeline(
-                    input_file=temp_file_path,
-                    dataset_name=dataset_name,
-                    normalization_method='minmax',
-                    skip_columns=[target_column],
-                    drop_columns=[],
-                    runs=1,
-                    data_format=0
-                )
-            finally:
-                # 立即清理临时文件
                 try:
-                    if os.path.exists(temp_file_path):
-                        os.remove(temp_file_path)
-                        self.logger.info("临时文件已清理")
-                except Exception as e:
-                    self.logger.warning(f"清理临时文件失败: {e}")
+                    # 从输入文件路径提取数据集名称
+                    dataset_name = Path(input_file).stem
+                    if not dataset_name.endswith('_normalize'):
+                        dataset_name += '_normalize'
+
+                    # 使用新的完整流程方法
+                    generation_report = self.vae_manager.process_complete_pipeline(
+                        input_file=temp_file_path,
+                        dataset_name=dataset_name,
+                        normalization_method='minmax',
+                        skip_columns=[target_column],
+                        drop_columns=[],
+                        runs=1,
+                        data_format=0
+                    )
+                finally:
+                    # 立即清理临时文件
+                    try:
+                        if os.path.exists(temp_file_path):
+                            os.remove(temp_file_path)
+                            self.logger.info("临时文件已清理")
+                    except Exception as e:
+                        self.logger.warning(f"清理临时文件失败: {e}")
+            else:
+                generation_report = {'status': 'skipped', 'reason': 'disabled'}
+                self.logger.info("已按任务配置跳过VAE数据生成")
 
             # 6. 模型训练
             progress.update_step("模型训练")
@@ -311,9 +325,9 @@ class AutoFraudDetectionSystem:
             self.logger.info(f"使用数据集名称: {dataset_name}")
             training_report = self.training_manager.auto_train_model(
                 dataset_name=dataset_name,
-                network_depth=4,
-                epochs=50,
-                batch_size=512,
+                network_depth=network_depth,
+                epochs=epochs,
+                batch_size=batch_size,
                 data_info=data_info,
                 privacy_report=privacy_report,
                 preprocessing_report=preprocessing_report,
