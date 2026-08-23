@@ -18,12 +18,65 @@ from sklearn.preprocessing import (
 from sklearn.ensemble import IsolationForest
 from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.feature_selection import SelectKBest, f_classif, mutual_info_classif
+from sklearn.model_selection import train_test_split
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
 
 from .utils import BaseManager, BaseReport, validate_dataframe, validate_column_exists
 from .utils import handle_exceptions, log_performance
 from scipy import stats
 import warnings
 warnings.filterwarnings('ignore')
+
+
+def split_train_validation_test(
+    df: pd.DataFrame,
+    target_column: str,
+    validation_size: float = 0.1,
+    test_size: float = 0.2,
+    random_state: int = 42,
+) -> Dict[str, pd.DataFrame]:
+    """Split labelled data before any learned preprocessing."""
+    if target_column not in df.columns:
+        raise ValueError(f"目标列不存在: {target_column}")
+    if validation_size < 0 or test_size <= 0 or validation_size + test_size >= 1:
+        raise ValueError("验证集和测试集比例无效")
+
+    stratify = df[target_column]
+    try:
+        train_validation, test = train_test_split(
+            df,
+            test_size=test_size,
+            random_state=random_state,
+            stratify=stratify,
+        )
+    except ValueError:
+        train_validation, test = train_test_split(
+            df,
+            test_size=test_size,
+            random_state=random_state,
+        )
+
+    relative_validation_size = validation_size / (1 - test_size)
+    try:
+        train, validation = train_test_split(
+            train_validation,
+            test_size=relative_validation_size,
+            random_state=random_state,
+            stratify=train_validation[target_column],
+        )
+    except ValueError:
+        train, validation = train_test_split(
+            train_validation,
+            test_size=relative_validation_size,
+            random_state=random_state,
+        )
+
+    return {
+        'train': train.copy(),
+        'validation': validation.copy(),
+        'test': test.copy(),
+    }
 
 def _calculate_iqr_bounds(series: pd.Series, threshold: float = 1.5) -> Tuple[float, float]:
     """计算IQR边界的工具函数"""
@@ -739,8 +792,73 @@ class IntelligentPreprocessor(BaseManager):
         self.normalizer = NormalizationSelector(config)
         self.feature_selector = FeatureSelector(config)
 
+        self._split_transformer = None
+        self._fitted_feature_names = None
+        self._fitted_target_column = None
+
         # 预处理策略配置
         self.strategy_config = config.get('data_preprocessing', {}).get('strategy_control', {})
+
+    def fit(self, train_df: pd.DataFrame, target_column: str):
+        """Fit learned preprocessing state on training rows only."""
+        if target_column not in train_df.columns:
+            raise ValueError(f"目标列不存在: {target_column}")
+
+        features = train_df.drop(columns=[target_column])
+        numerical_columns = features.select_dtypes(include=[np.number]).columns.tolist()
+        categorical_columns = [
+            column for column in features.columns if column not in numerical_columns
+        ]
+
+        transformers = []
+        if numerical_columns:
+            transformers.append((
+                'numeric',
+                Pipeline([
+                    ('imputer', SimpleImputer(strategy='median')),
+                    ('scaler', StandardScaler()),
+                ]),
+                numerical_columns,
+            ))
+        if categorical_columns:
+            transformers.append((
+                'categorical',
+                Pipeline([
+                    ('imputer', SimpleImputer(strategy='most_frequent')),
+                    ('encoder', OneHotEncoder(handle_unknown='ignore', sparse_output=False)),
+                ]),
+                categorical_columns,
+            ))
+
+        self._split_transformer = ColumnTransformer(
+            transformers,
+            remainder='drop',
+            verbose_feature_names_out=False,
+        )
+        self._split_transformer.fit(features)
+        self._fitted_feature_names = self._split_transformer.get_feature_names_out().tolist()
+        self._fitted_target_column = target_column
+        return self
+
+    def transform(self, df: pd.DataFrame, target_column: str = None) -> pd.DataFrame:
+        """Apply the frozen training transformation without refitting."""
+        if self._split_transformer is None:
+            raise RuntimeError("预处理器尚未拟合")
+
+        target_column = target_column or self._fitted_target_column
+        if target_column not in df.columns:
+            raise ValueError(f"目标列不存在: {target_column}")
+
+        transformed = self._split_transformer.transform(
+            df.drop(columns=[target_column])
+        )
+        result = pd.DataFrame(
+            transformed,
+            columns=self._fitted_feature_names,
+            index=df.index,
+        )
+        result[target_column] = df[target_column]
+        return result
 
     def preprocess_data(self, df: pd.DataFrame, target_column: str = None) -> Tuple[pd.DataFrame, PreprocessingReport]:
         """智能数据预处理主流程"""

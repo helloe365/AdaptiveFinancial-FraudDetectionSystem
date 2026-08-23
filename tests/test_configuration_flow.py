@@ -97,8 +97,13 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
 ):
     """Hard-coded training defaults or unconditional VAE must fail this test."""
     AutoFraudDetectionSystem = load_orchestrator_without_heavy_managers(monkeypatch)
-    frame = pd.DataFrame({"amount": [1.0, 2.0], "Class": [0, 1]})
-    data_info = SimpleNamespace(row_count=2, column_count=2)
+    frame = pd.DataFrame(
+        {
+            "amount": [float(value) for value in range(20)],
+            "Class": [0, 1] * 10,
+        }
+    )
+    data_info = SimpleNamespace(row_count=20, column_count=2)
     training_options = {}
 
     system = AutoFraudDetectionSystem.__new__(AutoFraudDetectionSystem)
@@ -115,8 +120,11 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
         def __init__(self):
             self.strategy_config = {}
 
-        def preprocess_data(self, df, target_column):
-            return df, {"status": "ok"}
+        def fit(self, df, target_column):
+            return self
+
+        def transform(self, df, target_column):
+            return df.copy()
 
     system.preprocessor = Preprocessor()
     system.sampling_manager = SimpleNamespace(
@@ -136,6 +144,7 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
         return {"success": True}
 
     system.training_manager = SimpleNamespace(auto_train_model=record_training)
+    system._save_fixed_splits = lambda *args, **kwargs: None
 
     result = system.run_complete_pipeline_with_web_progress(
         "transactions.csv",
@@ -153,3 +162,31 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
     assert training_options["epochs"] == 3
     assert training_options["batch_size"] == 64
     assert system.preprocessor.strategy_config["preprocessing_level"] == "minimal"
+
+
+def test_cli_pipeline_delegates_to_the_same_repaired_orchestrator(monkeypatch):
+    """Restoring the duplicated legacy CLI pipeline must fail this test."""
+    AutoFraudDetectionSystem = load_orchestrator_without_heavy_managers(monkeypatch)
+    system = AutoFraudDetectionSystem.__new__(AutoFraudDetectionSystem)
+    received = {}
+
+    def run_shared(input_file, target_column, progress_tracker):
+        received["input_file"] = input_file
+        received["target_column"] = target_column
+        received["progress_tracker"] = progress_tracker
+        return {"success": True}
+
+    system.run_complete_pipeline_with_web_progress = run_shared
+    system.logger = logging.getLogger("test.cli_pipeline")
+    system._print_system_device_info = lambda: None
+    system.data_loader = SimpleNamespace(
+        load_single_file=lambda *args: (_ for _ in ()).throw(
+            AssertionError("duplicated CLI pipeline executed")
+        )
+    )
+
+    result = system.run_complete_pipeline("fixture.csv", "Class")
+
+    assert result == {"success": True}
+    assert received["input_file"] == "fixture.csv"
+    assert received["target_column"] == "Class"

@@ -10,6 +10,7 @@ import argparse
 import logging
 import yaml
 import time
+import numpy as np
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple, Optional
@@ -23,7 +24,10 @@ sys.path.append('./adaptive_fraud_detection')
 # 导入自定义模块
 from adaptive_fraud_detection.data_input import UniversalDataLoader, DataValidator
 from adaptive_fraud_detection.privacy_protection import PrivacyProtectionManager
-from adaptive_fraud_detection.data_preprocessing import IntelligentPreprocessor
+from adaptive_fraud_detection.data_preprocessing import (
+    IntelligentPreprocessor,
+    split_train_validation_test,
+)
 from adaptive_fraud_detection.intelligent_sampling import IntelligentSamplingManager
 from adaptive_fraud_detection.vae_auto_generation import VAEAutoGenerationManager
 from adaptive_fraud_detection.training_strategy import TrainingStrategyManager
@@ -108,6 +112,51 @@ class AutoFraudDetectionSystem:
     def _check_cancelled(cancel_event):
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("任务已取消")
+
+    @staticmethod
+    def _save_npz_split(df, target_column, path, prefix):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        features = df.drop(columns=[target_column]).to_numpy()
+        labels = df[target_column].to_numpy()
+        np.savez(
+            path,
+            **{
+                f'x_{prefix}': features,
+                f'y_{prefix}': labels,
+                'fraud_indices': np.where(labels == 1)[0],
+                'normal_indices': np.where(labels == 0)[0],
+            },
+        )
+
+    def _save_fixed_splits(
+        self,
+        dataset_name,
+        train,
+        validation,
+        test,
+        save_train,
+        target_column='Class',
+    ):
+        dataset_dir = Path('dataset') / dataset_name
+        if save_train:
+            self._save_npz_split(
+                train,
+                target_column,
+                dataset_dir / 'train' / 'train_data_run1.npz',
+                'train',
+            )
+        self._save_npz_split(
+            validation,
+            target_column,
+            dataset_dir / 'validation' / 'validation_data_run1.npz',
+            'validation',
+        )
+        self._save_npz_split(
+            test,
+            target_column,
+            dataset_dir / 'test' / 'test_data_run1.npz',
+            'test',
+        )
     
     def __init__(self, config_path: str):
         # 加载配置
@@ -267,42 +316,60 @@ class AutoFraudDetectionSystem:
             df, data_info = self.data_loader.load_single_file(input_file, target_column)
             self.logger.info(f"成功加载数据: {data_info.row_count}行, {data_info.column_count}列")
             self._check_cancelled(cancel_event)
+            splits = split_train_validation_test(df, target_column)
 
             # 2. 隐私保护
             progress.update_step("隐私保护")
             self.logger.info("步骤2: 隐私信息保护")
-            df, privacy_report = self.privacy_manager.protect_data(df)
+            privacy_reports = {}
+            for split_name, split in splits.items():
+                splits[split_name], privacy_reports[split_name] = (
+                    self.privacy_manager.protect_data(split)
+                )
+            privacy_report = privacy_reports['train']
             self._check_cancelled(cancel_event)
 
             # 3. 数据预处理
             progress.update_step("数据预处理")
             self.logger.info("步骤3: 智能数据预处理")
             self.preprocessor.strategy_config['preprocessing_level'] = processing_mode
-            df, preprocessing_report = self.preprocessor.preprocess_data(df, target_column)
+            self.preprocessor.fit(splits['train'], target_column)
+            splits = {
+                split_name: self.preprocessor.transform(split, target_column)
+                for split_name, split in splits.items()
+            }
+            preprocessing_report = {
+                'status': 'success',
+                'fit_split': 'train',
+                'split_sizes': {
+                    split_name: len(split) for split_name, split in splits.items()
+                },
+            }
             self._check_cancelled(cancel_event)
 
             # 4. 智能采样
             progress.update_step("智能采样")
             self.logger.info("步骤4: 智能采样优化")
-            df, sampling_report = self.sampling_manager.optimize_data_for_training(df, target_column)
+            splits['train'], sampling_report = self.sampling_manager.optimize_data_for_training(
+                splits['train'], target_column
+            )
             self._check_cancelled(cancel_event)
 
             # 5. VAE数据生成
             progress.update_step("VAE数据生成")
             self.logger.info("步骤5: VAE自动数据生成")
+            dataset_name = Path(input_file).stem
+            if not dataset_name.endswith('_normalize'):
+                dataset_name += '_normalize'
+
             if use_vae:
                 # 创建临时文件供VAE模块使用，处理完成后立即删除
                 import tempfile
                 with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, encoding='utf-8') as temp_file:
-                    df.to_csv(temp_file.name, index=False)
+                    splits['train'].to_csv(temp_file.name, index=False)
                     temp_file_path = temp_file.name
 
                 try:
-                    # 从输入文件路径提取数据集名称
-                    dataset_name = Path(input_file).stem
-                    if not dataset_name.endswith('_normalize'):
-                        dataset_name += '_normalize'
-
                     # 使用新的完整流程方法
                     generation_report = self.vae_manager.process_complete_pipeline(
                         input_file=temp_file_path,
@@ -325,6 +392,15 @@ class AutoFraudDetectionSystem:
             else:
                 generation_report = {'status': 'skipped', 'reason': 'disabled'}
                 self.logger.info("已按任务配置跳过VAE数据生成")
+
+            self._save_fixed_splits(
+                dataset_name,
+                splits['train'],
+                splits['validation'],
+                splits['test'],
+                save_train=not use_vae,
+                target_column=target_column,
+            )
 
             # 6. 模型训练
             progress.update_step("模型训练")
@@ -380,118 +456,12 @@ class AutoFraudDetectionSystem:
             raise
 
     def run_complete_pipeline(self, input_file: str, target_column: str = 'Class') -> str:
-        """运行完整的处理流水线"""
-        self.logger.info("="*80)
-        self.logger.info("开始执行自适应金融诈骗检测完整流水线")
-        self.logger.info("="*80)
-
-        # 输出系统设备信息
-        self._print_system_device_info()
-
-        progress = ProgressTracker()
-        
-        try:
-            # 1. 数据加载
-            progress.update_step("数据加载")
-            self.logger.info("步骤1: 数据加载和验证")
-            df, data_info = self.data_loader.load_single_file(input_file, target_column)
-            self.logger.info(f"成功加载数据: {data_info.row_count}行, {data_info.column_count}列")
-            
-            # 2. 隐私保护
-            progress.update_step("隐私保护")
-            self.logger.info("步骤2: 隐私信息保护")
-            df, privacy_report = self.privacy_manager.protect_data(df)
-            
-            # 3. 数据预处理
-            progress.update_step("数据预处理")
-            self.logger.info("步骤3: 智能数据预处理")
-            df, preprocessing_report = self.preprocessor.preprocess_data(df, target_column)
-            
-            # 4. 智能采样
-            progress.update_step("智能采样")
-            self.logger.info("步骤4: 智能采样优化")
-            df, sampling_report = self.sampling_manager.optimize_data_for_training(df, target_column)
-            
-            # 5. VAE数据生成
-            progress.update_step("VAE数据生成")
-            self.logger.info("步骤5: VAE自动数据生成")
-
-            # 创建临时文件供VAE模块使用，处理完成后立即删除
-            import tempfile
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False, encoding='utf-8') as temp_file:
-                df.to_csv(temp_file.name, index=False)
-                temp_file_path = temp_file.name
-
-            try:
-                # 从输入文件路径提取数据集名称
-                dataset_name = Path(input_file).stem
-                if not dataset_name.endswith('_normalize'):
-                    dataset_name += '_normalize'
-
-                # 使用新的完整流程方法
-                generation_report = self.vae_manager.process_complete_pipeline(
-                    input_file=temp_file_path,
-                    dataset_name=dataset_name,
-                    normalization_method='minmax',
-                    skip_columns=[target_column],
-                    drop_columns=[],
-                    runs=1,
-                    data_format=0
-                )
-            finally:
-                # 立即清理临时文件
-                try:
-                    if os.path.exists(temp_file_path):
-                        os.remove(temp_file_path)
-                        self.logger.info("临时文件已清理")
-                except Exception as e:
-                    self.logger.warning(f"清理临时文件失败: {e}")
-            
-            # 6. 模型训练
-            progress.update_step("模型训练")
-            self.logger.info("步骤6: 自适应模型训练")
-
-            # 从输入文件路径提取数据集名称
-            dataset_name = Path(input_file).stem
-            if not dataset_name.endswith('_normalize'):
-                dataset_name += '_normalize'
-
-            self.logger.info(f"使用数据集名称: {dataset_name}")
-            training_report = self.training_manager.auto_train_model(
-                dataset_name=dataset_name,
-                network_depth=4,
-                epochs=50,
-                batch_size=512,
-                data_info=data_info,
-                privacy_report=privacy_report,
-                preprocessing_report=preprocessing_report,
-                sampling_report=sampling_report,
-                generation_report=generation_report
-            )
-            
-            # 7. 性能评估
-            progress.update_step("性能评估")
-            self.logger.info("步骤7: 性能评估完成")
-            
-            progress.close()
-
-            self.logger.info("="*80)
-            self.logger.info("自适应金融诈骗检测流水线执行完成!")
-            self.logger.info("各模块报告已保存到相应的专用目录中")
-            self.logger.info("="*80)
-
-            # 返回训练报告信息，不再生成全局报告
-            return {
-                'success': True,
-                'training_report': training_report,
-                'dataset_name': dataset_name,
-                'message': '流水线执行完成，各模块报告已保存到专用目录'
-            }
-            
-        except Exception as e:
-            progress.close()
-            self.logger.error(f"流水线执行失败: {str(e)}", exc_info=True)
-            raise
+        """运行与Web入口相同的无泄漏处理流水线。"""
+        return self.run_complete_pipeline_with_web_progress(
+            input_file,
+            target_column,
+            ProgressTracker(),
+        )
 
 def main():
     """主函数"""
