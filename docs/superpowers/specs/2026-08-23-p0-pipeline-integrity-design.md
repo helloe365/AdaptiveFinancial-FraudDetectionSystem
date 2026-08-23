@@ -1,5 +1,9 @@
 # P0 Pipeline Integrity Design
 
+> **Superseded:** This proposal was intentionally reduced after review. The
+> implementation follows
+> [`2026-08-23-p0-pipeline-integrity-minimal-design.md`](./2026-08-23-p0-pipeline-integrity-minimal-design.md).
+
 ## Status and scope
 
 This design covers the first repair phase for the authoritative
