@@ -154,12 +154,18 @@ class DataAnonymizer(BaseManager):
     def __init__(self, config: Dict):
         super().__init__(config)
         self.salt = self._generate_salt()
+        self._pseudonym_mappings = {}
     
     def _generate_salt(self) -> str:
         """生成随机盐值"""
         return ''.join(random.choices(string.ascii_letters + string.digits, k=16))
     
-    def anonymize_dataframe(self, df: pd.DataFrame, sensitive_fields: List[SensitiveField]) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    def anonymize_dataframe(
+        self,
+        df: pd.DataFrame,
+        sensitive_fields: List[SensitiveField],
+        fit: bool = True,
+    ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
         """对DataFrame进行脱敏处理"""
         df_anonymized = df.copy()
         processing_summary = {}
@@ -177,7 +183,9 @@ class DataAnonymizer(BaseManager):
             elif method == 'mask':
                 df_anonymized[column] = self._mask_anonymize(df_anonymized[column], field.field_type)
             elif method == 'pseudonymize':
-                df_anonymized[column] = self._pseudonymize(df_anonymized[column])
+                df_anonymized[column] = self._pseudonymize(
+                    df_anonymized[column], column, fit
+                )
             elif method == 'differential_privacy':
                 df_anonymized[column] = self._differential_privacy_anonymize(df_anonymized[column])
             
@@ -239,15 +247,23 @@ class DataAnonymizer(BaseManager):
         
         return series.apply(mask_value)
     
-    def _pseudonymize(self, series: pd.Series) -> pd.Series:
+    def _pseudonymize(
+        self,
+        series: pd.Series,
+        column: str = '_default',
+        fit: bool = True,
+    ) -> pd.Series:
         """伪随机化"""
-        unique_values = series.dropna().unique()
-        mapping = {}
-        
-        for i, value in enumerate(unique_values):
-            mapping[value] = f"PSEUDO_{i:06d}"
-        
-        return series.map(mapping).fillna(series)
+        if fit:
+            self._pseudonym_mappings[column] = {
+                value: f"PSEUDO_{i:06d}"
+                for i, value in enumerate(series.dropna().unique())
+            }
+        mapping = self._pseudonym_mappings.get(column, {})
+        result = series.map(mapping)
+        unknown = series.notna() & result.isna()
+        result.loc[unknown] = "PSEUDO_UNKNOWN"
+        return result
     
     def _differential_privacy_anonymize(self, series: pd.Series) -> pd.Series:
         """差分隐私脱敏（仅适用于数值型数据）"""
@@ -293,18 +309,35 @@ class PrivacyProtectionManager(BaseManager):
         super().__init__(config)
         self.detector = SensitiveFieldDetector(config)
         self.anonymizer = DataAnonymizer(config)
+        self._fitted_sensitive_fields = None
     
     @handle_exceptions("数据隐私保护")
     @log_performance("数据隐私保护")
-    def protect_data(self, df: pd.DataFrame, amount_columns: List[str] = None) -> Tuple[pd.DataFrame, AnonymizationReport]:
+    def protect_data(
+        self,
+        df: pd.DataFrame,
+        amount_columns: List[str] = None,
+        fit: bool = True,
+    ) -> Tuple[pd.DataFrame, AnonymizationReport]:
         """数据隐私保护主流程"""
         validate_dataframe(df)
 
         # 检测敏感字段
-        sensitive_fields = self.detector.detect_sensitive_fields(df)
+        if fit:
+            sensitive_fields = self.detector.detect_sensitive_fields(df)
+            self._fitted_sensitive_fields = sensitive_fields
+        else:
+            if self._fitted_sensitive_fields is None:
+                raise RuntimeError("隐私保护器尚未在训练集上拟合")
+            sensitive_fields = [
+                field for field in self._fitted_sensitive_fields
+                if field.column_name in df.columns
+            ]
 
         # 脱敏处理
-        df_anonymized, processing_summary = self.anonymizer.anonymize_dataframe(df, sensitive_fields)
+        df_anonymized, processing_summary = self.anonymizer.anonymize_dataframe(
+            df, sensitive_fields, fit=fit
+        )
 
         # 处理金额字段
         if amount_columns:

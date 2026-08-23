@@ -799,7 +799,12 @@ class IntelligentPreprocessor(BaseManager):
         # 预处理策略配置
         self.strategy_config = config.get('data_preprocessing', {}).get('strategy_control', {})
 
-    def fit(self, train_df: pd.DataFrame, target_column: str):
+    def fit(
+        self,
+        train_df: pd.DataFrame,
+        target_column: str,
+        processing_level: str = 'auto',
+    ):
         """Fit learned preprocessing state on training rows only."""
         if target_column not in train_df.columns:
             raise ValueError(f"目标列不存在: {target_column}")
@@ -810,13 +815,18 @@ class IntelligentPreprocessor(BaseManager):
             column for column in features.columns if column not in numerical_columns
         ]
 
+        normalized_level = 'minimal' if processing_level == 'fast' else processing_level
+        if normalized_level == 'auto':
+            normalized_level = 'standard'
+
         transformers = []
         if numerical_columns:
+            scaler = MinMaxScaler() if normalized_level == 'minimal' else StandardScaler()
             transformers.append((
                 'numeric',
                 Pipeline([
                     ('imputer', SimpleImputer(strategy='median')),
-                    ('scaler', StandardScaler()),
+                    ('scaler', scaler),
                 ]),
                 numerical_columns,
             ))
@@ -838,6 +848,7 @@ class IntelligentPreprocessor(BaseManager):
         self._split_transformer.fit(features)
         self._fitted_feature_names = self._split_transformer.get_feature_names_out().tolist()
         self._fitted_target_column = target_column
+        self._fitted_processing_level = normalized_level
         return self
 
     def transform(self, df: pd.DataFrame, target_column: str = None) -> pd.DataFrame:

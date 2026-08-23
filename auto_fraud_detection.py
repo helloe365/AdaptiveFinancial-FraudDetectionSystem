@@ -324,7 +324,10 @@ class AutoFraudDetectionSystem:
             privacy_reports = {}
             for split_name, split in splits.items():
                 splits[split_name], privacy_reports[split_name] = (
-                    self.privacy_manager.protect_data(split)
+                    self.privacy_manager.protect_data(
+                        split,
+                        fit=split_name == 'train',
+                    )
                 )
             privacy_report = privacy_reports['train']
             self._check_cancelled(cancel_event)
@@ -332,8 +335,11 @@ class AutoFraudDetectionSystem:
             # 3. 数据预处理
             progress.update_step("数据预处理")
             self.logger.info("步骤3: 智能数据预处理")
-            self.preprocessor.strategy_config['preprocessing_level'] = processing_mode
-            self.preprocessor.fit(splits['train'], target_column)
+            self.preprocessor.fit(
+                splits['train'],
+                target_column,
+                processing_level=processing_mode,
+            )
             splits = {
                 split_name: self.preprocessor.transform(split, target_column)
                 for split_name, split in splits.items()

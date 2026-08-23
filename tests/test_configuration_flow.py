@@ -113,14 +113,15 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
         load_single_file=lambda input_file, target_column: (frame.copy(), data_info)
     )
     system.privacy_manager = SimpleNamespace(
-        protect_data=lambda df: (df, {"status": "ok"})
+        protect_data=lambda df, fit=True: (df, {"status": "ok"})
     )
 
     class Preprocessor:
         def __init__(self):
             self.strategy_config = {}
 
-        def fit(self, df, target_column):
+        def fit(self, df, target_column, processing_level=None):
+            training_options["processing_level"] = processing_level
             return self
 
         def transform(self, df, target_column):
@@ -161,7 +162,7 @@ def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(
     assert training_options["network_depth"] == 2
     assert training_options["epochs"] == 3
     assert training_options["batch_size"] == 64
-    assert system.preprocessor.strategy_config["preprocessing_level"] == "minimal"
+    assert training_options["processing_level"] == "minimal"
 
 
 def test_cli_pipeline_delegates_to_the_same_repaired_orchestrator(monkeypatch):

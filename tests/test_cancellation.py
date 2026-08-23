@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from flask import Flask
 
+import web_app.services as services_module
 from web_app.models.task_models import TaskStatus
 from web_app.routes import detection as detection_routes
 from web_app.routes import upload as upload_routes
@@ -98,6 +99,88 @@ def test_detection_service_signals_running_worker_on_cancel(monkeypatch, tmp_pat
     assert worker.is_alive() is False
     assert manager.get_task(task_id).status is TaskStatus.CANCELLED
     assert manager.get_progress(task_id).message == "任务已取消"
+
+
+def test_cancel_during_startup_reaches_worker(monkeypatch, tmp_path):
+    """Cancellation between RUNNING and event registration must not be lost."""
+    running_transition = threading.Event()
+    release_transition = threading.Event()
+    worker_received = threading.Event()
+    worker_stopped = threading.Event()
+
+    class RacingTaskManager:
+        def __init__(self):
+            self.task = SimpleNamespace(
+                task_id="race-task", status=TaskStatus.PENDING,
+                network_depth=4, epochs=50, batch_size=512,
+                processing_mode="auto", use_vae=True,
+            )
+
+        def can_start_new_task(self):
+            return True
+
+        def update_task_status(self, task_id, status, error_message=None):
+            if status is TaskStatus.RUNNING:
+                self.task.status = status
+                running_transition.set()
+                release_transition.wait(timeout=2)
+                return True
+            if self.task.status in {
+                TaskStatus.COMPLETED,
+                TaskStatus.FAILED,
+                TaskStatus.CANCELLED,
+            }:
+                return False
+            self.task.status = status
+            return True
+
+        def get_task(self, task_id):
+            return self.task
+
+        def update_progress(self, *args, **kwargs):
+            return True
+
+        def get_progress(self, task_id):
+            return None
+
+    class WaitingSystem:
+        def __init__(self, config_path):
+            pass
+
+        def run_complete_pipeline_with_web_progress(self, *args, **options):
+            event = options["cancel_event"]
+            worker_received.set()
+            event.wait(timeout=2)
+            if event.is_set():
+                worker_stopped.set()
+                raise InterruptedError("任务已取消")
+            return {"success": True}
+
+    fake_module = types.ModuleType("auto_fraud_detection")
+    fake_module.AutoFraudDetectionSystem = WaitingSystem
+    monkeypatch.setitem(sys.modules, "auto_fraud_detection", fake_module)
+
+    manager = RacingTaskManager()
+    service = DetectionService({}, manager, file_manager=None)
+    service._create_task_logger = lambda task_id: logging.getLogger("test.startup_race")
+    input_file = tmp_path / "fixture.csv"
+    input_file.write_text("Class,amount\n0,1\n", encoding="utf-8")
+
+    starter = threading.Thread(
+        target=service.start_detection_async,
+        args=("race-task", str(input_file), "Class"),
+    )
+    starter.start()
+    assert running_transition.wait(timeout=1)
+    canceller = threading.Thread(target=service.cancel_task, args=("race-task",))
+    canceller.start()
+    release_transition.set()
+    starter.join(timeout=2)
+    canceller.join(timeout=2)
+
+    assert worker_received.wait(timeout=1)
+    assert worker_stopped.wait(timeout=1)
+    assert manager.task.status is TaskStatus.CANCELLED
 
 
 def test_pipeline_stops_at_next_stage_boundary_after_cancel(monkeypatch):
@@ -191,3 +274,45 @@ def test_flask_requests_share_detection_service_instance(tmp_path, monkeypatch):
         upload_services["detection_service"]
         is detection_services["detection_service"]
     )
+
+
+def test_concurrent_first_requests_initialize_services_once(tmp_path, monkeypatch):
+    """Concurrent first requests must not create competing service owners."""
+    config_path = tmp_path / "system_config.yaml"
+    config_path.write_text(
+        "web_app:\n  task_management:\n    status_dir: '"
+        + str(tmp_path / "tasks").replace("\\", "/")
+        + "'\n",
+        encoding="utf-8",
+    )
+    app = Flask(__name__)
+    app.config["SYSTEM_CONFIG_PATH"] = str(config_path)
+    start = threading.Barrier(2)
+    parse_count = 0
+    count_lock = threading.Lock()
+    original_safe_load = services_module.yaml.safe_load
+
+    def slow_safe_load(stream):
+        nonlocal parse_count
+        with count_lock:
+            parse_count += 1
+        time.sleep(0.05)
+        return original_safe_load(stream)
+
+    monkeypatch.setattr(services_module.yaml, "safe_load", slow_safe_load)
+    results = []
+
+    def load_services():
+        start.wait(timeout=1)
+        with app.test_request_context("/"):
+            results.append(services_module.get_services())
+
+    workers = [threading.Thread(target=load_services) for _ in range(2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=2)
+
+    assert len(results) == 2
+    assert results[0] is results[1]
+    assert parse_count == 1

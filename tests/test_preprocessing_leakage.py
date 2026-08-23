@@ -6,6 +6,7 @@ import pandas as pd
 
 from orchestrator_loader import load_orchestrator_without_heavy_managers
 from preprocessing_loader import load_preprocessing_without_package_side_effects
+from privacy_loader import load_privacy_without_package_side_effects
 
 
 def test_train_validation_test_split_is_reproducible_and_disjoint(monkeypatch):
@@ -70,6 +71,44 @@ def test_preprocessor_does_not_fit_test_only_category_or_extreme(monkeypatch):
     assert transformed.loc[test.index[0], "Class"] == 1
 
 
+def test_preprocessor_processing_mode_changes_numeric_strategy(monkeypatch):
+    """The Web processing mode must not be stored and then ignored."""
+    preprocessing = load_preprocessing_without_package_side_effects(monkeypatch)
+    train = pd.DataFrame({"amount": [1.0, 2.0, 5.0], "Class": [0, 1, 0]})
+
+    fast = preprocessing.IntelligentPreprocessor({}).fit(
+        train, "Class", processing_level="fast"
+    ).transform(train, "Class")
+    full = preprocessing.IntelligentPreprocessor({}).fit(
+        train, "Class", processing_level="full"
+    ).transform(train, "Class")
+
+    assert fast["amount"].min() == 0.0
+    assert fast["amount"].max() == 1.0
+    assert not np.allclose(fast["amount"], full["amount"])
+
+
+def test_privacy_mapping_is_fitted_on_train_and_reused(monkeypatch):
+    """A repeated held-out value must keep its train pseudonym."""
+    privacy = load_privacy_without_package_side_effects(monkeypatch)
+    config = {
+        "privacy_protection": {
+            "sensitive_field_patterns": {"address": ["address"]}
+        }
+    }
+    manager = privacy.PrivacyProtectionManager(config)
+    train = pd.DataFrame({"address": ["shared", "train-only"], "Class": [0, 1]})
+    held_out = pd.DataFrame(
+        {"address": ["shared", "held-out-only"], "Class": [1, 0]}
+    )
+
+    protected_train, _ = manager.protect_data(train, fit=True)
+    protected_held_out, _ = manager.protect_data(held_out, fit=False)
+
+    assert protected_train.loc[0, "address"] == protected_held_out.loc[0, "address"]
+    assert protected_held_out.loc[1, "address"] == "PSEUDO_UNKNOWN"
+
+
 def test_pipeline_fits_samples_and_runs_vae_on_training_rows_only(
     monkeypatch, tmp_path
 ):
@@ -88,8 +127,9 @@ def test_pipeline_fits_samples_and_runs_vae_on_training_rows_only(
         def __init__(self):
             self.strategy_config = {}
 
-        def fit(self, train, target_column):
+        def fit(self, train, target_column, processing_level=None):
             seen["fit"] = set(train["row_id"])
+            seen["processing_level"] = processing_level
             return self
 
         def transform(self, split, target_column):
@@ -121,7 +161,7 @@ def test_pipeline_fits_samples_and_runs_vae_on_training_rows_only(
         )
     )
     system.privacy_manager = SimpleNamespace(
-        protect_data=lambda split: (split, {"status": "ok"})
+        protect_data=lambda split, fit=True: (split, {"status": "ok"})
     )
     system.preprocessor = RecordingPreprocessor()
     system.sampling_manager = SimpleNamespace(
@@ -141,6 +181,7 @@ def test_pipeline_fits_samples_and_runs_vae_on_training_rows_only(
 
     assert result["success"] is True
     assert len(seen["fit"]) == 28
+    assert seen["processing_level"] == "auto"
     assert seen["fit"] == seen["sampling"] == seen["vae"] == seen["saved_train"]
     assert seen["fit"].isdisjoint(seen["validation"])
     assert seen["fit"].isdisjoint(seen["test"])

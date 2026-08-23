@@ -34,20 +34,18 @@ class DetectionService:
             if not self.task_manager.can_start_new_task():
                 return False
             
-            # 更新任务状态为运行中
-            self.task_manager.update_task_status(task_id, TaskStatus.RUNNING)
-            
-            # 创建并启动线程
-            thread = threading.Thread(
-                target=self._run_detection_pipeline,
-                args=(task_id, input_file, target_column),
-                daemon=True
-            )
-            
             with self._lock:
+                cancel_event = threading.Event()
+                if not self.task_manager.update_task_status(task_id, TaskStatus.RUNNING):
+                    return False
+                thread = threading.Thread(
+                    target=self._run_detection_pipeline,
+                    args=(task_id, input_file, target_column),
+                    daemon=True
+                )
                 self._running_threads[task_id] = thread
-                self._cancel_events[task_id] = threading.Event()
-            thread.start()
+                self._cancel_events[task_id] = cancel_event
+                thread.start()
             
             return True
             
@@ -58,13 +56,12 @@ class DetectionService:
     def cancel_task(self, task_id: str) -> bool:
         """取消检测任务"""
         try:
-            if not self.task_manager.update_task_status(task_id, TaskStatus.CANCELLED):
-                return False
-
             with self._lock:
+                if not self.task_manager.update_task_status(task_id, TaskStatus.CANCELLED):
+                    return False
                 cancel_event = self._cancel_events.get(task_id)
-            if cancel_event:
-                cancel_event.set()
+                if cancel_event:
+                    cancel_event.set()
 
             progress = self.task_manager.get_progress(task_id)
             step_index = progress.step_index if progress else 0
