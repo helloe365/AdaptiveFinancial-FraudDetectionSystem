@@ -1,14 +1,14 @@
-import importlib.util
 import logging
 import sys
 import types
-from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
 
 from web_app.models.task_models import TaskStatus
 from web_app.services.detection_service import DetectionService
+
+from orchestrator_loader import load_orchestrator_without_heavy_managers
 
 
 class RecordingTaskManager:
@@ -65,7 +65,13 @@ def test_detection_service_passes_persisted_task_configuration(monkeypatch, tmp_
 
     service._run_detection_pipeline("task-1", str(input_file), "Class")
 
-    assert received == {
+    assert {key: received[key] for key in (
+        "network_depth",
+        "epochs",
+        "batch_size",
+        "processing_mode",
+        "use_vae",
+    )} == {
         "network_depth": 2,
         "epochs": 3,
         "batch_size": 64,
@@ -84,32 +90,6 @@ class ProgressRecorder:
 
     def close(self):
         return None
-
-
-def load_orchestrator_without_heavy_managers(monkeypatch):
-    package = types.ModuleType("adaptive_fraud_detection")
-    package.__path__ = []
-    monkeypatch.setitem(sys.modules, "adaptive_fraud_detection", package)
-
-    module_types = {
-        "data_input": ("UniversalDataLoader", "DataValidator"),
-        "privacy_protection": ("PrivacyProtectionManager",),
-        "data_preprocessing": ("IntelligentPreprocessor",),
-        "intelligent_sampling": ("IntelligentSamplingManager",),
-        "vae_auto_generation": ("VAEAutoGenerationManager",),
-        "training_strategy": ("TrainingStrategyManager",),
-    }
-    for module_name, class_names in module_types.items():
-        module = types.ModuleType(f"adaptive_fraud_detection.{module_name}")
-        for class_name in class_names:
-            setattr(module, class_name, type(class_name, (), {}))
-        monkeypatch.setitem(sys.modules, module.__name__, module)
-
-    source = Path(__file__).parents[1] / "auto_fraud_detection.py"
-    spec = importlib.util.spec_from_file_location("orchestrator_under_test", source)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.AutoFraudDetectionSystem
 
 
 def test_pipeline_uses_non_default_training_options_and_skips_disabled_vae(

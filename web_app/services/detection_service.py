@@ -24,6 +24,8 @@ class DetectionService:
         
         # 运行中的任务线程
         self._running_threads: Dict[str, threading.Thread] = {}
+        self._cancel_events: Dict[str, threading.Event] = {}
+        self._lock = threading.RLock()
     
     def start_detection_async(self, task_id: str, input_file: str, target_column: str = 'Class') -> bool:
         """异步启动检测任务"""
@@ -42,7 +44,9 @@ class DetectionService:
                 daemon=True
             )
             
-            self._running_threads[task_id] = thread
+            with self._lock:
+                self._running_threads[task_id] = thread
+                self._cancel_events[task_id] = threading.Event()
             thread.start()
             
             return True
@@ -54,14 +58,22 @@ class DetectionService:
     def cancel_task(self, task_id: str) -> bool:
         """取消检测任务"""
         try:
-            # 更新任务状态
-            self.task_manager.update_task_status(task_id, TaskStatus.CANCELLED)
-            
-            # 注意：由于现有的检测流程没有中断机制，这里只是标记为取消
-            # 实际的线程可能仍会继续运行直到完成
-            if task_id in self._running_threads:
-                # 可以在这里添加更复杂的中断逻辑
-                pass
+            if not self.task_manager.update_task_status(task_id, TaskStatus.CANCELLED):
+                return False
+
+            with self._lock:
+                cancel_event = self._cancel_events.get(task_id)
+            if cancel_event:
+                cancel_event.set()
+
+            progress = self.task_manager.get_progress(task_id)
+            step_index = progress.step_index if progress else 0
+            self.task_manager.update_progress(
+                task_id,
+                step_index,
+                "任务已取消",
+                ["用户请求取消，正在停止后台任务"],
+            )
             
             return True
             
@@ -119,6 +131,8 @@ class DetectionService:
             if task is None:
                 self._handle_task_error(task_id, "任务不存在", logger)
                 return
+            with self._lock:
+                cancel_event = self._cancel_events.get(task_id)
 
             # 运行完整流水线，使用Web进度跟踪器
             logger.info("开始运行完整检测流水线")
@@ -131,20 +145,26 @@ class DetectionService:
                 batch_size=task.batch_size,
                 processing_mode=task.processing_mode,
                 use_vae=task.use_vae,
+                cancel_event=cancel_event,
             )
 
             # 处理结果
             if isinstance(result, dict) and result.get('success', False):
                 logger.info("检测流水线执行成功")
-                self.task_manager.update_task_status(task_id, TaskStatus.COMPLETED)
-                self.task_manager.update_progress(
-                    task_id, len(DETECTION_STEPS) - 1, "检测完成！",
-                    ["流水线执行完成", "所有模块报告已保存到专用目录", f"数据集: {result.get('dataset_name', 'unknown')}"]
-                )
+                if self.task_manager.update_task_status(task_id, TaskStatus.COMPLETED):
+                    self.task_manager.update_progress(
+                        task_id, len(DETECTION_STEPS) - 1, "检测完成！",
+                        ["流水线执行完成", "所有模块报告已保存到专用目录", f"数据集: {result.get('dataset_name', 'unknown')}"]
+                    )
+                else:
+                    logger.info("任务已取消，忽略迟到的成功结果")
             else:
                 error_msg = "检测流程执行失败：未返回成功结果"
                 logger.error(error_msg)
                 self._handle_task_error(task_id, error_msg, logger)
+
+        except InterruptedError:
+            logger.info("任务已取消，后台流水线已停止")
 
         except FileNotFoundError as e:
             error_msg = f"文件未找到: {str(e)}"
@@ -169,8 +189,9 @@ class DetectionService:
 
         finally:
             # 清理线程引用
-            if task_id in self._running_threads:
-                del self._running_threads[task_id]
+            with self._lock:
+                self._running_threads.pop(task_id, None)
+                self._cancel_events.pop(task_id, None)
 
             logger.info(f"任务 {task_id} 执行完成，清理资源")
 

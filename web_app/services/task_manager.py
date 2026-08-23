@@ -5,6 +5,7 @@
 
 import os
 import json
+import threading
 import uuid
 import time
 from typing import Dict, List, Optional
@@ -30,6 +31,7 @@ class TaskManager:
         # 内存存储（用于快速访问）
         self._tasks: Dict[str, TaskInfo] = {}
         self._progress: Dict[str, ProgressInfo] = {}
+        self._lock = threading.RLock()
         
         # 加载现有任务
         self._load_existing_tasks()
@@ -74,23 +76,32 @@ class TaskManager:
     
     def update_task_status(self, task_id: str, status: TaskStatus, error_message: str = None):
         """更新任务状态"""
-        if task_id not in self._tasks:
-            return False
-        
-        task = self._tasks[task_id]
-        task.status = status
-        
-        current_time = time.time()
-        if status == TaskStatus.RUNNING and task.started_at is None:
-            task.started_at = current_time
-        elif status in [TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED]:
-            task.completed_at = current_time
-        
-        if error_message:
-            task.error_message = error_message
-        
-        self._save_task(task)
-        return True
+        with self._lock:
+            if task_id not in self._tasks:
+                return False
+
+            task = self._tasks[task_id]
+            terminal_statuses = {
+                TaskStatus.COMPLETED,
+                TaskStatus.FAILED,
+                TaskStatus.CANCELLED,
+            }
+            if task.status in terminal_statuses:
+                return task.status == status
+
+            task.status = status
+
+            current_time = time.time()
+            if status == TaskStatus.RUNNING and task.started_at is None:
+                task.started_at = current_time
+            elif status in terminal_statuses:
+                task.completed_at = current_time
+
+            if error_message:
+                task.error_message = error_message
+
+            self._save_task(task)
+            return True
     
     def get_progress(self, task_id: str) -> Optional[ProgressInfo]:
         """获取任务进度"""

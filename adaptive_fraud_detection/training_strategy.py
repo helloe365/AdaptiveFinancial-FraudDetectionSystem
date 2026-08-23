@@ -188,7 +188,8 @@ class TrainingScheduler:
         # 默认返回中等不平衡比例
         return 0.08
     
-    def execute_training(self, dataset_name: str, config: TrainingConfig) -> TrainingResult:
+    def execute_training(self, dataset_name: str, config: TrainingConfig,
+                         cancel_event=None) -> TrainingResult:
         """执行训练流程"""
         start_time = time.time()
 
@@ -207,7 +208,7 @@ class TrainingScheduler:
         
         # 4. 调用训练脚本
         success, model_paths, result_paths, error_msg = self._call_training_script(
-            dataset_name, strategy, config, model_dir, result_dir
+            dataset_name, strategy, config, model_dir, result_dir, cancel_event
         )
         
         training_time = time.time() - start_time
@@ -226,7 +227,8 @@ class TrainingScheduler:
         return result
     
     def _call_training_script(self, dataset_name: str, strategy: TrainingStrategy, 
-                             config: TrainingConfig, model_dir: str, result_dir: str) -> tuple:
+                             config: TrainingConfig, model_dir: str, result_dir: str,
+                             cancel_event=None) -> tuple:
         """调用训练脚本"""
         try:
             # 创建输出目录
@@ -250,10 +252,31 @@ class TrainingScheduler:
             
             self.logger.info(f"执行训练命令: {' '.join(cmd)}")
             
-            # 执行训练
-            result = subprocess.run(cmd, capture_output=True, text=True, cwd='.')
-            
-            if result.returncode == 0:
+            # 执行训练，并在等待期间响应取消请求
+            process = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                cwd='.'
+            )
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    process.terminate()
+                    try:
+                        process.communicate(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate()
+                    raise InterruptedError("训练已取消")
+
+                try:
+                    stdout, stderr = process.communicate(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+
+            if process.returncode == 0:
                 self.logger.info("训练脚本执行成功")
                 
                 # 查找生成的文件
@@ -262,10 +285,12 @@ class TrainingScheduler:
                 
                 return True, model_paths, result_paths, None
             else:
-                error_msg = f"训练脚本执行失败: {result.stderr}"
+                error_msg = f"训练脚本执行失败: {stderr}"
                 self.logger.error(error_msg)
                 return False, [], {}, error_msg
-                
+
+        except InterruptedError:
+            raise
         except Exception as e:
             error_msg = f"调用训练脚本时出错: {e}"
             self.logger.error(error_msg)
@@ -333,7 +358,8 @@ class TrainingStrategyManager:
                         privacy_report: Optional[Dict] = None,
                         preprocessing_report: Optional[Dict] = None,
                         sampling_report: Optional[Dict] = None,
-                        generation_report: Optional[Dict] = None) -> TrainingResult:
+                        generation_report: Optional[Dict] = None,
+                        cancel_event=None) -> TrainingResult:
         """
         自动模型训练主流程
         
@@ -357,7 +383,7 @@ class TrainingStrategyManager:
         )
         
         # 执行训练
-        result = self.scheduler.execute_training(dataset_name, config)
+        result = self.scheduler.execute_training(dataset_name, config, cancel_event)
         
         # 保存训练报告
         if result.success:

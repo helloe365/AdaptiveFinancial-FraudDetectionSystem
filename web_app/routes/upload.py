@@ -3,41 +3,16 @@
 处理文件上传和验证
 """
 
-from flask import Blueprint, render_template, request, flash, redirect, url_for, g, jsonify
-import yaml
+from flask import Blueprint, render_template, request, flash, redirect, url_for, jsonify
 import pandas as pd
 import numpy as np
 import os
 import tempfile
 from werkzeug.utils import secure_filename
 
-# 导入服务模块
-from ..services.file_manager import FileManager
-from ..services.task_manager import TaskManager
-from ..services.detection_service import DetectionService
+from ..services import get_services
 
 upload_bp = Blueprint('upload', __name__, url_prefix='/upload')
-
-def get_services():
-    """获取服务实例"""
-    if not hasattr(g, 'services'):
-        # 加载配置
-        config_path = 'config/system_config.yaml'
-        with open(config_path, 'r', encoding='utf-8') as f:
-            config = yaml.safe_load(f)
-
-        # 创建服务实例
-        g.services = {
-            'file_manager': FileManager(config),
-            'task_manager': TaskManager(config),
-        }
-        g.services['detection_service'] = DetectionService(
-            config,
-            g.services['task_manager'],
-            g.services['file_manager']
-        )
-
-    return g.services
 
 @upload_bp.route('/')
 def upload_page():

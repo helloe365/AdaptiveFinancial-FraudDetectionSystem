@@ -103,6 +103,11 @@ class ProgressTracker:
 
 class AutoFraudDetectionSystem:
     """自适应金融诈骗检测系统主类"""
+
+    @staticmethod
+    def _check_cancelled(cancel_event):
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("任务已取消")
     
     def __init__(self, config_path: str):
         # 加载配置
@@ -240,6 +245,7 @@ class AutoFraudDetectionSystem:
         batch_size: int = 512,
         processing_mode: str = 'auto',
         use_vae: bool = True,
+        cancel_event=None,
     ) -> str:
         """运行完整的处理流水线（支持Web进度跟踪）"""
         self.logger.info("="*80)
@@ -253,27 +259,33 @@ class AutoFraudDetectionSystem:
         progress = web_progress_tracker if web_progress_tracker else ProgressTracker()
 
         try:
+            self._check_cancelled(cancel_event)
+
             # 1. 数据加载
             progress.update_step("数据加载")
             self.logger.info("步骤1: 数据加载和验证")
             df, data_info = self.data_loader.load_single_file(input_file, target_column)
             self.logger.info(f"成功加载数据: {data_info.row_count}行, {data_info.column_count}列")
+            self._check_cancelled(cancel_event)
 
             # 2. 隐私保护
             progress.update_step("隐私保护")
             self.logger.info("步骤2: 隐私信息保护")
             df, privacy_report = self.privacy_manager.protect_data(df)
+            self._check_cancelled(cancel_event)
 
             # 3. 数据预处理
             progress.update_step("数据预处理")
             self.logger.info("步骤3: 智能数据预处理")
             self.preprocessor.strategy_config['preprocessing_level'] = processing_mode
             df, preprocessing_report = self.preprocessor.preprocess_data(df, target_column)
+            self._check_cancelled(cancel_event)
 
             # 4. 智能采样
             progress.update_step("智能采样")
             self.logger.info("步骤4: 智能采样优化")
             df, sampling_report = self.sampling_manager.optimize_data_for_training(df, target_column)
+            self._check_cancelled(cancel_event)
 
             # 5. VAE数据生成
             progress.update_step("VAE数据生成")
@@ -301,6 +313,7 @@ class AutoFraudDetectionSystem:
                         runs=1,
                         data_format=0
                     )
+                    self._check_cancelled(cancel_event)
                 finally:
                     # 立即清理临时文件
                     try:
@@ -323,6 +336,7 @@ class AutoFraudDetectionSystem:
                 dataset_name += '_normalize'
 
             self.logger.info(f"使用数据集名称: {dataset_name}")
+            self._check_cancelled(cancel_event)
             training_report = self.training_manager.auto_train_model(
                 dataset_name=dataset_name,
                 network_depth=network_depth,
@@ -332,8 +346,10 @@ class AutoFraudDetectionSystem:
                 privacy_report=privacy_report,
                 preprocessing_report=preprocessing_report,
                 sampling_report=sampling_report,
-                generation_report=generation_report
+                generation_report=generation_report,
+                cancel_event=cancel_event,
             )
+            self._check_cancelled(cancel_event)
 
             # 7. 性能评估
             progress.update_step("性能评估")

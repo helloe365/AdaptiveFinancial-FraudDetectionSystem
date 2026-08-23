@@ -3,36 +3,11 @@
 处理检测任务的启动、进度查询和管理
 """
 
-from flask import Blueprint, render_template, jsonify, redirect, url_for, g, flash
-import yaml
+from flask import Blueprint, render_template, jsonify, redirect, url_for, flash
 
-# 导入服务模块
-from ..services.file_manager import FileManager
-from ..services.task_manager import TaskManager
-from ..services.detection_service import DetectionService
+from ..services import get_services
 
 detection_bp = Blueprint('detection', __name__, url_prefix='/detection')
-
-def get_services():
-    """获取服务实例"""
-    if not hasattr(g, 'services'):
-        # 加载配置
-        config_path = 'config/system_config.yaml'
-        with open(config_path, 'r', encoding='utf-8') as f:
-            config = yaml.safe_load(f)
-
-        # 创建服务实例
-        g.services = {
-            'file_manager': FileManager(config),
-            'task_manager': TaskManager(config),
-        }
-        g.services['detection_service'] = DetectionService(
-            config,
-            g.services['task_manager'],
-            g.services['file_manager']
-        )
-
-    return g.services
 
 @detection_bp.route('/progress/<task_id>')
 def progress(task_id):
