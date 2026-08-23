@@ -88,6 +88,33 @@ def test_preprocessor_processing_mode_changes_numeric_strategy(monkeypatch):
     assert not np.allclose(fast["amount"], full["amount"])
 
 
+def test_preprocessor_handles_datetime_without_refitting(monkeypatch):
+    """Datetime columns must remain usable in the train-fitted path."""
+    preprocessing = load_preprocessing_without_package_side_effects(monkeypatch)
+    train = pd.DataFrame(
+        {
+            "event_time": pd.to_datetime(["2024-01-01 08:00", "2024-01-02 09:30"]),
+            "Class": [0, 1],
+        }
+    )
+    test = pd.DataFrame(
+        {"event_time": pd.to_datetime(["2025-03-04 10:15"]), "Class": [1]}
+    )
+
+    preprocessor = preprocessing.IntelligentPreprocessor({}).fit(train, "Class")
+    transformed = preprocessor.transform(test, "Class")
+
+    assert "event_time" not in transformed.columns
+    assert {
+        "event_time_year",
+        "event_time_month",
+        "event_time_day",
+        "event_time_weekday",
+        "event_time_hour",
+    }.issubset(transformed.columns)
+    assert transformed.loc[test.index[0], "Class"] == 1
+
+
 def test_privacy_mapping_is_fitted_on_train_and_reused(monkeypatch):
     """A repeated held-out value must keep its train pseudonym."""
     privacy = load_privacy_without_package_side_effects(monkeypatch)

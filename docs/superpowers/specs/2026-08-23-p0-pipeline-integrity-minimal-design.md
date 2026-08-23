@@ -58,6 +58,12 @@ fill values, category/target maps, scalers, and selected feature order. Keep
 `preprocess_data` as a compatibility wrapper. Fit once on train and transform
 validation/test without refitting. Sampling and VAE receive only training data.
 
+For this P0 repair, the split path is intentionally limited to deterministic
+datetime expansion plus train-fitted imputation, encoding, and scaling. The
+legacy monolithic outlier, interaction, and feature-selection path remains
+available through `preprocess_data`; moving those stages safely is outside this
+minimal leakage fix.
+
 Give the existing training scripts one optional pre-split input. Preserve their
 current dataset-name path when it is absent; do not redesign model/result files.
 

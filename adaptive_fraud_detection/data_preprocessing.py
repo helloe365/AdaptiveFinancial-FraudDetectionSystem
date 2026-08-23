@@ -795,6 +795,7 @@ class IntelligentPreprocessor(BaseManager):
         self._split_transformer = None
         self._fitted_feature_names = None
         self._fitted_target_column = None
+        self._datetime_columns = []
 
         # 预处理策略配置
         self.strategy_config = config.get('data_preprocessing', {}).get('strategy_control', {})
@@ -810,6 +811,11 @@ class IntelligentPreprocessor(BaseManager):
             raise ValueError(f"目标列不存在: {target_column}")
 
         features = train_df.drop(columns=[target_column])
+        self._datetime_columns = [
+            column for column in features.columns
+            if pd.api.types.is_datetime64_any_dtype(features[column])
+        ]
+        features = self._expand_datetime_features(features)
         numerical_columns = features.select_dtypes(include=[np.number]).columns.tolist()
         categorical_columns = [
             column for column in features.columns if column not in numerical_columns
@@ -851,6 +857,18 @@ class IntelligentPreprocessor(BaseManager):
         self._fitted_processing_level = normalized_level
         return self
 
+    def _expand_datetime_features(self, features: pd.DataFrame) -> pd.DataFrame:
+        """Expand known datetime columns without learning from held-out rows."""
+        prepared = features.copy()
+        for column in self._datetime_columns:
+            values = pd.to_datetime(prepared.pop(column), errors='coerce')
+            prepared[f'{column}_year'] = values.dt.year
+            prepared[f'{column}_month'] = values.dt.month
+            prepared[f'{column}_day'] = values.dt.day
+            prepared[f'{column}_weekday'] = values.dt.weekday
+            prepared[f'{column}_hour'] = values.dt.hour
+        return prepared
+
     def transform(self, df: pd.DataFrame, target_column: str = None) -> pd.DataFrame:
         """Apply the frozen training transformation without refitting."""
         if self._split_transformer is None:
@@ -860,9 +878,8 @@ class IntelligentPreprocessor(BaseManager):
         if target_column not in df.columns:
             raise ValueError(f"目标列不存在: {target_column}")
 
-        transformed = self._split_transformer.transform(
-            df.drop(columns=[target_column])
-        )
+        features = self._expand_datetime_features(df.drop(columns=[target_column]))
+        transformed = self._split_transformer.transform(features)
         result = pd.DataFrame(
             transformed,
             columns=self._fitted_feature_names,
